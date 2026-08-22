@@ -1,0 +1,618 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Slop Check — AI Phrase & Pattern Highlighter</title>
+<style>
+  :root{
+    --paper:#f6f3ec;
+    --ink:#242019;
+    --ink-soft:#5c554a;
+    --rule:#d8d1c1;
+    --flag:#c65d3b;
+    --flag-bg:#f6ded3;
+    --struct:#a9822f;
+    --struct-bg:#f1e6c8;
+    --hedge:#3b6e5e;
+    --hedge-bg:#dfe9e2;
+    --closer:#6b4c93;
+    --closer-bg:#eae2f2;
+    --cross:#2f6f8f;
+    --cross-bg:#d8e8ee;
+    --mono: "IBM Plex Mono","SFMono-Regular",Menlo,Consolas,monospace;
+    --serif: "Iowan Old Style","Palatino Linotype",Palatino,Georgia,serif;
+  }
+  *{box-sizing:border-box;}
+  body{
+    margin:0;
+    background:var(--paper);
+    color:var(--ink);
+    font-family:var(--serif);
+    padding:32px 20px 80px;
+  }
+  .wrap{max-width:1040px;margin:0 auto;}
+  header{margin-bottom:20px;border-bottom:2px solid var(--ink);padding-bottom:16px;display:flex;justify-content:space-between;align-items:flex-end;gap:16px;flex-wrap:wrap;}
+  h1{font-size:2.1rem;margin:0 0 6px;font-weight:600;letter-spacing:-0.01em;}
+  .sub{font-family:var(--mono);font-size:0.76rem;color:var(--ink-soft);text-transform:uppercase;letter-spacing:0.08em;}
+  .score-box{font-family:var(--mono);text-align:right;}
+  .score-num{font-size:2.4rem;font-weight:700;line-height:1;}
+  .score-label{font-size:0.68rem;text-transform:uppercase;letter-spacing:0.08em;color:var(--ink-soft);}
+
+  .tabs{display:flex;gap:8px;margin-bottom:20px;}
+  .tab{
+    font-family:var(--mono);font-size:0.75rem;text-transform:uppercase;letter-spacing:0.05em;
+    padding:9px 16px;border:1.5px solid var(--ink);border-radius:20px;cursor:pointer;
+    background:transparent;color:var(--ink);
+  }
+  .tab.active{background:var(--ink);color:var(--paper);}
+  .view{display:none;}
+  .view.active{display:block;}
+
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:24px;align-items:start;}
+  @media (max-width:800px){.grid{grid-template-columns:1fr;}}
+
+  .panel{background:#fffdf8;border:1px solid var(--rule);border-radius:6px;padding:18px;}
+  .panel h2{font-family:var(--mono);font-size:0.72rem;text-transform:uppercase;letter-spacing:0.08em;color:var(--ink-soft);margin:0 0 12px;font-weight:600;}
+  .panel .hint{font-family:var(--mono);font-size:0.68rem;color:var(--ink-soft);margin:-8px 0 12px;line-height:1.5;}
+
+  textarea{
+    width:100%;min-height:360px;resize:vertical;
+    font-family:var(--serif);font-size:1rem;line-height:1.55;
+    border:1px solid var(--rule);border-radius:4px;padding:14px;
+    background:#fff;color:var(--ink);
+  }
+  textarea:focus{outline:2px solid var(--hedge);outline-offset:1px;}
+  #compareInput{min-height:420px;}
+
+  .actions{display:flex;gap:10px;margin-top:12px;flex-wrap:wrap;align-items:center;}
+  button{
+    font-family:var(--mono);font-size:0.75rem;text-transform:uppercase;letter-spacing:0.06em;
+    background:var(--ink);color:var(--paper);border:none;border-radius:4px;
+    padding:10px 16px;cursor:pointer;
+  }
+  button:hover{background:#3a3327;}
+  button.ghost{background:transparent;color:var(--ink-soft);border:1px solid var(--rule);}
+  button.ghost:hover{background:#efe9db;}
+  .word-count{font-family:var(--mono);font-size:0.72rem;color:var(--ink-soft);margin-left:auto;}
+
+  .output{min-height:360px;font-size:1rem;line-height:1.65;white-space:pre-wrap;}
+  .output.empty{color:var(--ink-soft);font-style:italic;}
+
+  mark.phrase{background:var(--flag-bg);border-bottom:2px solid var(--flag);padding:0 2px;border-radius:2px;cursor:help;}
+  mark.structure{background:var(--struct-bg);border-bottom:2px solid var(--struct);padding:0 2px;border-radius:2px;cursor:help;}
+  mark.hedge{background:var(--hedge-bg);border-bottom:2px solid var(--hedge);padding:0 2px;border-radius:2px;cursor:help;}
+  mark.closer{background:var(--closer-bg);border-bottom:2px solid var(--closer);padding:0 2px;border-radius:2px;cursor:help;}
+  mark.cross{background:var(--cross-bg);border-bottom:2px solid var(--cross);padding:0 2px;border-radius:2px;cursor:help;}
+  mark.cross.strong{border-bottom-width:3px;font-weight:600;}
+
+  .legend{display:flex;gap:14px;flex-wrap:wrap;margin-top:14px;font-family:var(--mono);font-size:0.68rem;color:var(--ink-soft);}
+  .legend span{display:inline-flex;align-items:center;gap:6px;}
+  .dot{width:10px;height:10px;border-radius:2px;display:inline-block;}
+  .dot.phrase{background:var(--flag);}
+  .dot.structure{background:var(--struct);}
+  .dot.hedge{background:var(--hedge);}
+  .dot.closer{background:var(--closer);}
+  .dot.cross{background:var(--cross);}
+
+  .summary{margin-top:24px;display:grid;grid-template-columns:repeat(4,1fr);gap:14px;}
+  @media (max-width:800px){.summary{grid-template-columns:repeat(2,1fr);}}
+  .stat{border:1px solid var(--rule);border-radius:6px;padding:14px;background:#fffdf8;}
+  .stat .n{font-family:var(--mono);font-size:1.6rem;font-weight:700;}
+  .stat .l{font-family:var(--mono);font-size:0.64rem;text-transform:uppercase;letter-spacing:0.05em;color:var(--ink-soft);margin-top:2px;}
+
+  .findings{margin-top:24px;}
+  .findings h2{font-family:var(--mono);font-size:0.9rem;text-transform:uppercase;letter-spacing:0.06em;border-bottom:1px solid var(--rule);padding-bottom:8px;margin-bottom:12px;}
+  .finding-row{display:flex;justify-content:space-between;gap:16px;padding:10px 0;border-bottom:1px solid var(--rule);font-size:0.92rem;}
+  .finding-row:last-child{border-bottom:none;}
+  .finding-left{display:flex;gap:10px;align-items:baseline;}
+  .finding-tag{font-family:var(--mono);font-size:0.62rem;text-transform:uppercase;letter-spacing:0.05em;padding:2px 6px;border-radius:3px;color:#fff;white-space:nowrap;}
+  .finding-tag.phrase{background:var(--flag);}
+  .finding-tag.structure{background:var(--struct);}
+  .finding-tag.hedge{background:var(--hedge);}
+  .finding-tag.closer{background:var(--closer);}
+  .finding-tag.cross{background:var(--cross);}
+  .finding-count{font-family:var(--mono);color:var(--ink-soft);font-size:0.85rem;}
+  .finding-alt{font-family:var(--mono);font-size:0.78rem;color:var(--ink-soft);}
+
+  .sample-block{margin-bottom:22px;border:1px solid var(--rule);border-radius:6px;background:#fffdf8;padding:16px;}
+  .sample-block h3{font-family:var(--mono);font-size:0.7rem;text-transform:uppercase;letter-spacing:0.06em;color:var(--ink-soft);margin:0 0 10px;}
+  .sample-text{font-size:0.96rem;line-height:1.6;white-space:pre-wrap;}
+
+  footer{margin-top:36px;padding-top:16px;border-top:1px solid var(--rule);font-family:var(--mono);font-size:0.68rem;color:var(--ink-soft);line-height:1.7;}
+  .changelog{margin-top:10px;padding:14px;background:#fffdf8;border:1px solid var(--rule);border-radius:6px;}
+  .changelog summary{cursor:pointer;font-weight:600;color:var(--ink);}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>Slop Check</h1>
+      <div class="sub">AI Phrase &amp; Pattern Highlighter — v2</div>
+    </div>
+    <div class="score-box">
+      <div class="score-num" id="scoreNum">—</div>
+      <div class="score-label">Slop Density</div>
+    </div>
+  </header>
+
+  <div class="tabs">
+    <button class="tab active" data-tab="single">Single Text</button>
+    <button class="tab" data-tab="compare">Compare Rewrites</button>
+  </div>
+
+  <!-- ================= SINGLE TEXT VIEW ================= -->
+  <div class="view active" id="view-single">
+    <div class="grid">
+      <div class="panel">
+        <h2>Paste your text</h2>
+        <textarea id="input" placeholder="Paste a paragraph, essay, or email here...">In today's fast-paced world, it's important to note that effective communication plays a crucial role in navigating the complexities of modern life. Worth noting: this isn't just about clarity, it's about connection. Bottom line — a testament to the power of clear writing. If you want, I can explain how tone shifts this further.</textarea>
+        <div class="actions">
+          <button id="checkBtn">Check text</button>
+          <button class="ghost" id="clearBtn">Clear</button>
+          <span class="word-count" id="wordCount"></span>
+        </div>
+      </div>
+
+      <div class="panel">
+        <h2>Highlighted</h2>
+        <div class="output empty" id="output">Results will appear here after you check your text.</div>
+        <div class="legend">
+          <span><span class="dot phrase"></span>Phrase tell</span>
+          <span><span class="dot structure"></span>Structural tell</span>
+          <span><span class="dot hedge"></span>Hedge / meta-commentary</span>
+          <span><span class="dot closer"></span>Engagement-bait closer</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="summary" id="summary" style="display:none;">
+      <div class="stat"><div class="n" id="statPhrase">0</div><div class="l">Phrase tells</div></div>
+      <div class="stat"><div class="n" id="statStruct">0</div><div class="l">Structural tells</div></div>
+      <div class="stat"><div class="n" id="statHedge">0</div><div class="l">Hedge / meta</div></div>
+      <div class="stat"><div class="n" id="statCloser">0</div><div class="l">Closers</div></div>
+    </div>
+
+    <div class="findings" id="findings" style="display:none;">
+      <h2>What was flagged</h2>
+      <div id="findingsList"></div>
+    </div>
+  </div>
+
+  <!-- ================= COMPARE REWRITES VIEW ================= -->
+  <div class="view" id="view-compare">
+    <div class="panel">
+      <h2>Paste multiple AI rewrites of the same prompt</h2>
+      <div class="hint">Separate each sample with a line containing just three dashes: ---<br>Works best with 3+ samples of "say this a different way" style rewrites. This finds exact repeated word sequences (4+ words) across samples — a real and useful signal, but a narrow one: it catches literal repeats like "against this kind of," but misses sentences that repeat the same structure with different words swapped in (e.g. six different ways of saying "which is why it's considered the stronger of the two"). Read the highlighted samples yourself for that broader pattern — the tool narrows down where to look, it doesn't replace the read.</div>
+      <textarea id="compareInput" placeholder="Sample 1 text here...
+
+---
+
+Sample 2 text here...
+
+---
+
+Sample 3 text here..."></textarea>
+      <div class="actions">
+        <button id="compareBtn">Compare samples</button>
+        <button class="ghost" id="compareClearBtn">Clear</button>
+        <span class="word-count" id="sampleCount"></span>
+      </div>
+    </div>
+
+    <div class="summary" id="compareSummary" style="display:none;grid-template-columns:repeat(3,1fr);">
+      <div class="stat"><div class="n" id="statSamples">0</div><div class="l">Samples compared</div></div>
+      <div class="stat"><div class="n" id="statSharedAll">0</div><div class="l">Phrases in ALL samples</div></div>
+      <div class="stat"><div class="n" id="statSharedMost">0</div><div class="l">Phrases in most samples</div></div>
+    </div>
+
+    <div id="compareOutput"></div>
+
+    <div class="findings" id="compareFindings" style="display:none;">
+      <h2>Repeated phrasing across samples</h2>
+      <div id="compareFindingsList"></div>
+    </div>
+  </div>
+
+  <footer>
+    Runs entirely in your browser — nothing typed here is sent anywhere. Flags common tells and cross-sample repetition; use judgment, not a verdict.
+    <div class="changelog">
+      <details>
+        <summary>What changed in v2</summary>
+        <div style="margin-top:8px;">
+          Added a hedging/meta-commentary category (worth noting, to be fair, directionally correct, I couldn't independently verify...) and an engagement-bait closer category (if you want I can explain..., let me know what you'd like to explore...) — both were showing up in AI text that had already scrubbed the older "delve/tapestry" style vocabulary, so the old phrase list alone was missing them.
+          <br><br>
+          Added the <strong>Compare Rewrites</strong> mode. A single AI output can look completely clean of phrase tells while still following the same argument skeleton every time it's asked to "say this differently." That pattern is invisible to a single-text checker by design, since it only shows up across multiple samples. This mode finds exact repeated word sequences (4+ words) across pasted samples, which catches literal repeats but not paraphrased-yet-identical sentence structures — it's a starting point for the comparison, not a full skeleton-matcher. Read the samples side by side for the rest.
+        </div>
+      </details>
+    </div>
+  </footer>
+</div>
+
+<script>
+// ============ SINGLE TEXT: PHRASE TELLS ============
+const PHRASE_TELLS = [
+  [/\bdelve(s|d)? into\b/gi, "delve into", "→ \"look at\" / \"cover\""],
+  [/\bin today'?s fast-paced world\b/gi, "in today's fast-paced world", "→ cut entirely"],
+  [/\bin the ever-evolving (landscape|world) of\b/gi, "ever-evolving landscape", "→ name the actual change"],
+  [/\bnavigat(e|ing) the complex(ities|ity) of\b/gi, "navigate the complexities of", "→ \"deal with\" / \"handle\""],
+  [/\bunlock(s|ed|ing)? the (power|potential) of\b/gi, "unlock the power of", "→ \"use\""],
+  [/\bplays? a (crucial|pivotal|vital|key) role\b/gi, "plays a crucial role", "→ \"matters because...\""],
+  [/\ba testament to\b/gi, "a testament to", "→ \"shows\" / \"proves\""],
+  [/\bstands? as a\b/gi, "stands as a", "→ \"is a\""],
+  [/\bnot only\b.{0,40}\bbut also\b/gi, "not only...but also", "→ split into two plain clauses"],
+  [/\bnot just\b.{0,40}\bbut\b/gi, "not just X, but Y", "→ state the point once, plainly"],
+  [/\bwhen it comes to\b/gi, "when it comes to", "→ \"for\" / \"in\""],
+  [/\bthe world of\b/gi, "the world of", "→ name the field directly"],
+  [/\belevate(s|d)?\b/gi, "elevate", "→ \"improve\" / \"raise\""],
+  [/\bseamless(ly)?\b/gi, "seamless(ly)", "→ describe the actual behavior"],
+  [/\brobust\b/gi, "robust", "→ \"reliable\" / \"strong\""],
+  [/\bleverage(s|d)?\b/gi, "leverage", "→ \"use\""],
+  [/\bfoster(s|ed|ing)?\b/gi, "foster", "→ \"encourage\" / \"build\""],
+  [/\bunderscore(s|d)?\b/gi, "underscore", "→ \"show\" / \"highlight\""],
+  [/\bembark(s|ed|ing)? on a journey\b/gi, "embark on a journey", "→ \"start\""],
+  [/\bgame[- ]changer\b/gi, "game-changer", "→ say what specifically changed"],
+  [/\bcutting[- ]edge\b/gi, "cutting-edge", "→ name the actual advantage"],
+  [/\bin the realm of\b/gi, "in the realm of", "→ \"in\""],
+  [/\btapestry\b/gi, "tapestry", "→ drop the metaphor"],
+  [/\blandscape\b/gi, "landscape (metaphor)", "→ name the actual field/market"],
+  [/\bin conclusion\b/gi, "in conclusion", "→ just conclude, no label"],
+  [/\bin summary\b/gi, "in summary", "→ just summarize, no label"],
+  [/\bat the end of the day\b/gi, "at the end of the day", "→ cut or say \"ultimately\""],
+  [/\bhave you ever wondered\b/gi, "have you ever wondered", "→ open with the actual point"],
+  [/\bfast[- ]paced\b/gi, "fast-paced", "→ be specific about the pace"],
+  [/\bdive (in|deeper|right in)\b/gi, "dive in/deeper", "→ \"start\" / \"look closer\""],
+  [/\bholistic(ally)?\b/gi, "holistic", "→ say what's actually being combined"],
+];
+
+// ============ HEDGE / META-COMMENTARY (expanded in v2) ============
+const HEDGE_TELLS = [
+  [/\bit could be argued that\b/gi, "it could be argued that"],
+  [/\bmany (would|might) argue\b/gi, "many would argue"],
+  [/\barguably\b/gi, "arguably"],
+  [/\bin many ways\b/gi, "in many ways"],
+  [/\bto some extent\b/gi, "to some extent"],
+  [/\bcan (be seen|be viewed) as\b/gi, "can be seen as"],
+  [/\bgenerally speaking\b/gi, "generally speaking"],
+  [/\bworth noting\b/gi, "worth noting"],
+  [/\bit'?s worth (noting|mentioning|flagging) that\b/gi, "it's worth noting/flagging that"],
+  [/\bit is worth noting that\b/gi, "it is worth noting that"],
+  [/\bto be (clear|fair)\b/gi, "to be clear/fair"],
+  [/\bthat said\b/gi, "that said"],
+  [/\bworth flagging\b/gi, "worth flagging"],
+  [/\bI should flag\b/gi, "I should flag"],
+  [/\btreat this as a first draft\b/gi, "treat this as a first draft"],
+  [/\bshould be treated as unconfirmed\b/gi, "should be treated as unconfirmed"],
+  [/\bdirectionally correct\b/gi, "directionally correct"],
+  [/\bI couldn'?t independently verify\b/gi, "I couldn't independently verify"],
+  [/\bworth being aware of\b/gi, "worth being aware of"],
+  [/\bsome would argue\b/gi, "some would argue"],
+  [/\bon one hand\b/gi, "on one hand"],
+  [/\bon the other hand\b/gi, "on the other hand"],
+];
+
+// ============ ENGAGEMENT-BAIT CLOSERS (new in v2) ============
+const CLOSER_TELLS = [
+  [/\bif you want,? I can explain\b/gi, "if you want, I can explain"],
+  [/\blet me know what you'?d like to (explore|dive into|look at)\b/gi, "let me know what you'd like to explore"],
+  [/\bwould that be helpful\b/gi, "would that be helpful"],
+  [/\blet me know how you'?d like to proceed\b/gi, "let me know how you'd like to proceed"],
+  [/\bhappy to (dig|go) (deeper|further) if\b/gi, "happy to dig deeper if..."],
+  [/\bjust let me know\b/gi, "just let me know"],
+  [/\bwant me to\b/gi, "want me to...?"],
+];
+
+// ============ STRUCTURAL SELF-NARRATION (new in v2, folded into "structure") ============
+const STRUCT_NARRATION = [
+  [/\bhere'?s the breakdown\b/gi, "here's the breakdown"],
+  [/\blet'?s break this down\b/gi, "let's break this down"],
+  [/\bbottom line[:\-]/gi, "bottom line:"],
+  [/\bthe takeaway[:\-]/gi, "the takeaway:"],
+  [/\bbig picture[:\-]/gi, "big picture:"],
+  [/\bzooming out\b/gi, "zooming out"],
+  [/\bthe practical takeaway is\b/gi, "the practical takeaway is"],
+  [/\bhere'?s the thing\b/gi, "here's the thing"],
+  [/\blet that sink in\b/gi, "let that sink in"],
+  [/\bsit with that for a moment\b/gi, "sit with that for a moment"],
+];
+
+function escapeHtml(s){
+  return s.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
+}
+
+function findMatches(text, list, cls){
+  const matches = [];
+  list.forEach(([re, label, alt]) => {
+    let m;
+    re.lastIndex = 0;
+    while((m = re.exec(text)) !== null){
+      matches.push({start:m.index, end:m.index+m[0].length, label, alt:alt||null, cls});
+      if(m.index === re.lastIndex) re.lastIndex++;
+    }
+  });
+  return matches;
+}
+
+function findEmDashRuns(text){
+  const matches = [];
+  const re = /—/g;
+  let m, count=0;
+  while((m = re.exec(text)) !== null){
+    matches.push({start:m.index, end:m.index+1, label:"em dash", alt:null, cls:"structure"});
+    count++;
+  }
+  return {matches, count};
+}
+
+function findTripletOpeners(text){
+  const matches = [];
+  const re = /\b(Moreover|Furthermore|Additionally),/g;
+  let m;
+  while((m = re.exec(text)) !== null){
+    matches.push({start:m.index, end:m.index+m[0].length-1, label:m[1]+" (opener)", alt:"→ vary sentence openings", cls:"structure"});
+  }
+  return matches;
+}
+
+function findRuleOfThree(text){
+  const matches = [];
+  const re = /\b([A-Za-z][\w'-]*(?:\s[A-Za-z][\w'-]*){0,2}),\s([A-Za-z][\w'-]*(?:\s[A-Za-z][\w'-]*){0,2}),\s(?:and\s)?([A-Za-z][\w'-]*(?:\s[A-Za-z][\w'-]*){0,2})\b/g;
+  let m;
+  while((m = re.exec(text)) !== null){
+    matches.push({start:m.index, end:m.index+m[0].length, label:"rule of three", alt:"→ common AI rhythm — vary list length", cls:"structure"});
+  }
+  return matches;
+}
+
+function findBoldMiniHeaders(text){
+  // catches **Short Label:** style inline mini-headers used as structure substitute
+  const matches = [];
+  const re = /\*\*([A-Z][A-Za-z0-9 '\/&-]{1,40}):?\*\*/g;
+  let m;
+  while((m = re.exec(text)) !== null){
+    matches.push({start:m.index, end:m.index+m[0].length, label:"bolded mini-header", alt:"→ use plain prose or a real heading", cls:"structure"});
+  }
+  return matches;
+}
+
+function runCheck(){
+  const text = document.getElementById('input').value;
+  const outputEl = document.getElementById('output');
+  const summaryEl = document.getElementById('summary');
+  const findingsEl = document.getElementById('findings');
+  const findingsList = document.getElementById('findingsList');
+
+  if(!text.trim()){
+    outputEl.className = "output empty";
+    outputEl.textContent = "Results will appear here after you check your text.";
+    document.getElementById('scoreNum').textContent = "—";
+    summaryEl.style.display = "none";
+    findingsEl.style.display = "none";
+    return;
+  }
+
+  let matches = [];
+  matches = matches.concat(findMatches(text, PHRASE_TELLS, "phrase"));
+  matches = matches.concat(findMatches(text, HEDGE_TELLS, "hedge"));
+  matches = matches.concat(findMatches(text, CLOSER_TELLS, "closer"));
+  matches = matches.concat(findMatches(text, STRUCT_NARRATION, "structure"));
+  matches = matches.concat(findTripletOpeners(text));
+  matches = matches.concat(findRuleOfThree(text));
+  matches = matches.concat(findBoldMiniHeaders(text));
+  const emdash = findEmDashRuns(text);
+  if(emdash.count >= 2) matches = matches.concat(emdash.matches);
+
+  matches.sort((a,b) => a.start - b.start);
+  const clean = [];
+  let lastEnd = -1;
+  matches.forEach(m => {
+    if(m.start >= lastEnd){
+      clean.push(m);
+      lastEnd = m.end;
+    }
+  });
+
+  let html = "";
+  let cursor = 0;
+  clean.forEach(m => {
+    html += escapeHtml(text.slice(cursor, m.start));
+    html += `<mark class="${m.cls}" title="${escapeHtml(m.label)}${m.alt ? ' — ' + escapeHtml(m.alt) : ''}">${escapeHtml(text.slice(m.start, m.end))}</mark>`;
+    cursor = m.end;
+  });
+  html += escapeHtml(text.slice(cursor));
+
+  outputEl.className = "output";
+  outputEl.innerHTML = html || escapeHtml(text);
+
+  const phraseCount = clean.filter(m => m.cls === "phrase").length;
+  const structCount = clean.filter(m => m.cls === "structure").length;
+  const hedgeCount = clean.filter(m => m.cls === "hedge").length;
+  const closerCount = clean.filter(m => m.cls === "closer").length;
+  document.getElementById('statPhrase').textContent = phraseCount;
+  document.getElementById('statStruct').textContent = structCount;
+  document.getElementById('statHedge').textContent = hedgeCount;
+  document.getElementById('statCloser').textContent = closerCount;
+  summaryEl.style.display = "grid";
+
+  const wordCount = (text.trim().match(/\S+/g) || []).length;
+  const density = wordCount > 0 ? (clean.length / wordCount) * 100 : 0;
+  const score = Math.min(100, Math.round(density * 4));
+  const scoreEl = document.getElementById('scoreNum');
+  scoreEl.textContent = score;
+  scoreEl.style.color = score >= 40 ? "var(--flag)" : (score >= 15 ? "var(--struct)" : "var(--hedge)");
+
+  const groups = {};
+  clean.forEach(m => {
+    const key = m.label;
+    if(!groups[key]) groups[key] = {count:0, cls:m.cls, alt:m.alt};
+    groups[key].count++;
+  });
+  const entries = Object.entries(groups).sort((a,b) => b[1].count - a[1].count);
+  if(entries.length === 0){
+    findingsList.innerHTML = `<div class="finding-row"><div class="finding-left">Nothing flagged — text reads clean of common AI tells.</div></div>`;
+  } else {
+    findingsList.innerHTML = entries.map(([label, info]) => `
+      <div class="finding-row">
+        <div class="finding-left">
+          <span class="finding-tag ${info.cls}">${info.cls}</span>
+          <span>${escapeHtml(label)}</span>
+        </div>
+        <div>
+          <span class="finding-count">${info.count}×</span>
+          ${info.alt ? `<span class="finding-alt"> ${escapeHtml(info.alt)}</span>` : ""}
+        </div>
+      </div>
+    `).join("");
+  }
+  findingsEl.style.display = "block";
+}
+
+function updateWordCount(){
+  const text = document.getElementById('input').value;
+  const words = (text.trim().match(/\S+/g) || []).length;
+  document.getElementById('wordCount').textContent = words + " words";
+}
+
+// ============ COMPARE REWRITES MODE ============
+function tokenizeForNgrams(text){
+  return text.toLowerCase().replace(/[^a-z0-9' ]/g, " ").split(/\s+/).filter(Boolean);
+}
+
+function getNgrams(words, n){
+  const grams = [];
+  for(let i=0;i<=words.length-n;i++){
+    grams.push(words.slice(i,i+n).join(" "));
+  }
+  return grams;
+}
+
+function runCompare(){
+  const raw = document.getElementById('compareInput').value;
+  const samples = raw.split(/\n\s*---\s*\n/).map(s => s.trim()).filter(Boolean);
+  const compareSummary = document.getElementById('compareSummary');
+  const compareOutput = document.getElementById('compareOutput');
+  const compareFindings = document.getElementById('compareFindings');
+  const compareFindingsList = document.getElementById('compareFindingsList');
+
+  document.getElementById('sampleCount').textContent = samples.length + " sample" + (samples.length===1?"":"s") + " detected";
+
+  if(samples.length < 2){
+    compareOutput.innerHTML = `<div class="output empty">Paste at least 2 samples, separated by a line with just --- , then click Compare.</div>`;
+    compareSummary.style.display = "none";
+    compareFindings.style.display = "none";
+    return;
+  }
+
+  const N = 4; // 4-word phrase granularity
+  const sampleGramSets = samples.map(s => new Set(getNgrams(tokenizeForNgrams(s), N)));
+
+  // count how many samples each gram appears in
+  const gramCounts = {};
+  sampleGramSets.forEach(set => {
+    set.forEach(g => { gramCounts[g] = (gramCounts[g]||0) + 1; });
+  });
+
+  const total = samples.length;
+  const majority = Math.ceil(total/2) + (total>2?0:1); // require real majority; for 2 samples require both
+  const sharedGrams = Object.entries(gramCounts)
+    .filter(([g,c]) => c >= Math.max(2, majority))
+    .sort((a,b) => b[1]-a[1] || b[0].length-a[0].length);
+
+  const allCount = sharedGrams.filter(([g,c]) => c === total).length;
+  const mostCount = sharedGrams.filter(([g,c]) => c < total).length;
+
+  document.getElementById('statSamples').textContent = total;
+  document.getElementById('statSharedAll').textContent = allCount;
+  document.getElementById('statSharedMost').textContent = mostCount;
+  compareSummary.style.display = "grid";
+
+  // build a lookup: gram -> strength, then highlight in each sample
+  const gramStrength = {};
+  sharedGrams.forEach(([g,c]) => { gramStrength[g] = c === total ? "strong" : "partial"; });
+  const sortedGramsByLen = Object.keys(gramStrength).sort((a,b)=>b.length-a.length);
+
+  let outHtml = "";
+  samples.forEach((sample, idx) => {
+    const words = sample.split(/(\s+)/); // keep whitespace tokens for reconstruction
+    // simpler: work on raw text with word-boundary regex per gram, longest first, non-overlapping
+    let marked = escapeHtml(sample);
+    // Build match spans on the ORIGINAL text using case-insensitive search per gram
+    let spans = [];
+    sortedGramsByLen.forEach(g => {
+      const escaped = g.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/ /g, '\\s+');
+      const re = new RegExp('\\b'+escaped+'\\b', 'gi');
+      let m;
+      while((m = re.exec(sample)) !== null){
+        spans.push({start:m.index, end:m.index+m[0].length, strength:gramStrength[g]});
+      }
+    });
+    spans.sort((a,b)=>a.start-b.start || (b.end-b.start)-(a.end-a.start));
+    const clean = [];
+    let lastEnd=-1;
+    spans.forEach(sp => { if(sp.start>=lastEnd){clean.push(sp); lastEnd=sp.end;} });
+
+    let html="", cursor=0;
+    clean.forEach(sp => {
+      html += escapeHtml(sample.slice(cursor, sp.start));
+      html += `<mark class="cross ${sp.strength==='strong'?'strong':''}">${escapeHtml(sample.slice(sp.start, sp.end))}</mark>`;
+      cursor = sp.end;
+    });
+    html += escapeHtml(sample.slice(cursor));
+
+    outHtml += `<div class="sample-block"><h3>Sample ${idx+1}</h3><div class="sample-text">${html || escapeHtml(sample)}</div></div>`;
+  });
+  compareOutput.innerHTML = outHtml;
+
+  if(sharedGrams.length === 0){
+    compareFindingsList.innerHTML = `<div class="finding-row"><div class="finding-left">No repeated 4+ word phrases found across samples — good structural variety.</div></div>`;
+  } else {
+    compareFindingsList.innerHTML = sharedGrams.slice(0,25).map(([g,c]) => `
+      <div class="finding-row">
+        <div class="finding-left">
+          <span class="finding-tag cross">${c===total?'ALL':'MOST'}</span>
+          <span>"${escapeHtml(g)}"</span>
+        </div>
+        <div><span class="finding-count">${c} of ${total} samples</span></div>
+      </div>
+    `).join("");
+  }
+  compareFindings.style.display = "block";
+
+  document.getElementById('scoreNum').textContent = sharedGrams.length;
+}
+
+// ============ EVENTS ============
+document.getElementById('checkBtn').addEventListener('click', runCheck);
+document.getElementById('clearBtn').addEventListener('click', () => {
+  document.getElementById('input').value = "";
+  updateWordCount();
+  runCheck();
+});
+document.getElementById('input').addEventListener('input', updateWordCount);
+
+document.getElementById('compareBtn').addEventListener('click', runCompare);
+document.getElementById('compareClearBtn').addEventListener('click', () => {
+  document.getElementById('compareInput').value = "";
+  document.getElementById('compareOutput').innerHTML = "";
+  document.getElementById('compareSummary').style.display = "none";
+  document.getElementById('compareFindings').style.display = "none";
+  document.getElementById('sampleCount').textContent = "";
+  document.getElementById('scoreNum').textContent = "—";
+});
+
+document.querySelectorAll('.tab').forEach(tab => {
+  tab.addEventListener('click', () => {
+    document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+    tab.classList.add('active');
+    document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
+    document.getElementById('view-' + tab.dataset.tab).classList.add('active');
+    document.getElementById('scoreNum').textContent = "—";
+  });
+});
+
+updateWordCount();
+runCheck();
+</script>
+</body>
+</html>
